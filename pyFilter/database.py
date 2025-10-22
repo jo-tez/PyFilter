@@ -1,88 +1,93 @@
+"""Database connection handlers for PyFilter."""
 import sqlite3
-import time
 import socket
+import time
 from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 try:
     from redis import Redis
+    from redis.client import PubSub, Pipeline
 except ImportError:
     Redis = None
+    PubSub = None
+    Pipeline = None
 
 
 class RedisConnection:
     """
-    Rename the set/get methods to match sqlite,
-    this will mean the methods are the same for either way of storage.
+    Redis database connection handler.
 
-    Creates an object to interface with the redis key-value store
+    Creates an object to interface with the redis key-value store.
+    Method names match sqlite for consistent interface.
 
     Args:
-        Dictionary passed from config.json
+        config: Dictionary passed from config.json containing Redis settings
     """
 
-    def __init__(self, config):
+    def __init__(self, config: Dict[str, Any]) -> None:
         if Redis is None:
             raise ImportError("Redis isn't installed!")
-        self.redis_connection = Redis(db=config["database"],
-                                      host=config["host"],
-                                      password=config["password"],
-                                      decode_responses=True)
+        self.redis_connection: Redis = Redis(
+            db=config["database"],
+            host=config["host"],
+            password=config["password"],
+            decode_responses=True,
+        )
 
-        self.sync_active = config["sync_bans"]["active"]
-        self.check_time = config["sync_bans"]["check_time"]
-        self.name = config["sync_bans"]["name"]
+        self.sync_active: bool = config["sync_bans"]["active"]
+        self.check_time: int = config["sync_bans"]["check_time"]
+        self.name: str = config["sync_bans"]["name"]
 
-        self.pub_sub = self.redis_connection.pubsub()
+        self.pub_sub: PubSub = self.redis_connection.pubsub()
         self.pub_sub.subscribe("PyFilter")
 
-    def insert(self, ip_address, log_msg, country=""):
+    def insert(self, ip_address: str, log_msg: str, country: str = "") -> None:
         """
-        Inserts IP addresses into Redis
+        Insert IP address into Redis.
 
         Args:
             ip_address: IP address as a string to be inserted into redis
             log_msg: Reason as to why the IP is banned
             country: Country of where the IP is from
         """
-
-        self.redis_connection.lpush("latest_10_keys", "{} {}".format(ip_address, self.name))
+        self.redis_connection.lpush("latest_10_keys", f"{ip_address} {self.name}")
         self.redis_connection.ltrim("latest_10_keys", 0, 9)
 
-        data = {
+        data: Dict[str, str] = {
             self.name: datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "reason": log_msg,
-            "banned_server": self.name
+            "banned_server": self.name,
         }
 
         if country:
             data["country"] = country
 
-        self.redis_connection.hmset(ip_address, data)
+        self.redis_connection.hset(ip_address, mapping=data)
+        self.redis_connection.publish("PyFilter", f"{ip_address} {self.name}")
 
-        self.redis_connection.publish("PyFilter", "{} {}".format(ip_address, self.name))
-
-    def select(self, ip_address):
+    def select(self, ip_address: str) -> Optional[str]:
         """
-        Return an IP address from Redis
+        Return an IP address from Redis.
 
         Args:
             ip_address: IP to select from Redis
 
         Returns:
-            Returns 1 (integer) if IP address is found else None
+            Returns the value if IP address is found else None
         """
-
         return self.redis_connection.hget(ip_address, self.name)
 
-    def get_bans(self):
+    def get_bans(self) -> List[List[str]]:
         """
-        Gets ips from Redis Pub/Sub to be banned, so it doesnt need to scan redis in its entirety
+        Get IPs from Redis Pub/Sub to be banned.
+
+        This avoids scanning redis in its entirety.
 
         Returns:
-            Returns a list of all IPs not relating to the name of this "server".
+            Returns a list of all IPs not relating to the name of this "server"
         """
-
-        bans = []
+        bans: List[List[str]] = []
 
         while True:
             ban = self.pub_sub.get_message()
@@ -107,22 +112,23 @@ class RedisConnection:
 
             bans.append(ban_data[:2])
 
-    def scan(self):
+    def scan(self) -> List[Tuple[str, str]]:
         """
-        Get a list of keys which do not have this server name within the key,
-        this means the ban has not been synced to the server, therefore it can
+        Get a list of keys which do not have this server name.
+
+        This means the ban has not been synced to the server, therefore it can
         be synced after being gathered.
 
         Returns:
-            Returns a list of all IPs not relating to the name of this "server".
+            Returns a list of tuples (server_name, ip_address)
         """
+        pipe: Pipeline = self.redis_connection.pipeline()
 
-        pipe = self.redis_connection.pipeline()
+        all_results: List[Tuple[str, str]] = []
+        ip_list: List[str] = []
 
-        all_results = []
-        ip_list = []
         for result in self.redis_connection.scan_iter():
-            if not self.__check_ip(result):
+            if not self._check_ip(result):
                 continue
 
             pipe.hget(result, self.name)
@@ -140,9 +146,9 @@ class RedisConnection:
 
         return all_results
 
-    def __check_ip(self, ip_address, last=False):
+    def _check_ip(self, ip_address: str, last: bool = False) -> Union[str, bool]:
         """
-        Checks to see if the given IP is v4 or v6
+        Check if the given IP is v4 or v6.
 
         Args:
             ip_address: The ip string to be checked
@@ -158,20 +164,20 @@ class RedisConnection:
         except OSError:
             if last:
                 return False
-            return self.__check_ip(ip_address, True)
+            return self._check_ip(ip_address, True)
 
 
 class SqliteConnection:
     """
-    Creates an object to interface with sqlite
+    SQLite database connection handler.
 
     Args:
-        Dictionary passed from config.json
+        config: Dictionary passed from config.json containing SQLite settings
     """
 
-    def __init__(self, config):
-        database = config["database"]
-        cursor = None
+    def __init__(self, config: Dict[str, Any]) -> None:
+        database: str = config["database"]
+        cursor: Optional[sqlite3.Cursor] = None
 
         try:
             self.sqlite_connection = sqlite3.connect(database, check_same_thread=False)
@@ -179,7 +185,7 @@ class SqliteConnection:
             cursor.execute(
                 """CREATE TABLE IF NOT EXISTS banned_ip (
                 id INTEGER PRIMARY KEY,
-                ip text,
+                ip text UNIQUE,
                 time_banned integer,
                 server_name text,
                 log_msg text,
@@ -188,27 +194,28 @@ class SqliteConnection:
             )
             self.sqlite_connection.commit()
         except Exception as e:
-            print("{}: {}".format(type(e).__name__, e))
+            print(f"{type(e).__name__}: {e}")
         finally:
             if cursor is not None:
                 cursor.close()
 
-    def insert(self, ip_address, log_msg, country=""):
+    def insert(self, ip_address: str, log_msg: str, country: str = "") -> None:
         """
-        Inserts a row into sqlite
+        Insert a row into sqlite.
 
         Args:
             ip_address: IP address to be inserted into sqlite
             log_msg: Reason as to why the IP is banned
             country: Country of where the IP is from
         """
-        cursor = None
+        cursor: Optional[sqlite3.Cursor] = None
 
         try:
             cursor = self.sqlite_connection.cursor()
             cursor.execute(
-                "INSERT INTO banned_ip(ip, time_banned, server_name, log_msg, country) VALUES (?, ?, ?, ?, ?)",
-                (ip_address, time.time(), "Server-1", log_msg, country)
+                "INSERT INTO banned_ip(ip, time_banned, server_name, log_msg, country) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (ip_address, time.time(), "Server-1", log_msg, country),
             )
 
             self.sqlite_connection.commit()
@@ -218,26 +225,26 @@ class SqliteConnection:
             if cursor is not None:
                 cursor.close()
 
-    def select(self, ip_address):
+    def select(self, ip_address: str) -> Optional[Tuple[str, ...]]:
         """
-        Selects a row from sqlite
+        Select a row from sqlite.
 
         Args:
             ip_address: IP address to select from sqlite
 
         Returns:
-            Returns ip address as a string if found, else None is returned
+            Returns ip address tuple if found, else None is returned
         """
-
-        cursor = None
+        cursor: Optional[sqlite3.Cursor] = None
 
         try:
             cursor = self.sqlite_connection.cursor()
             cursor.execute("SELECT ip FROM banned_ip WHERE ip = ?", (ip_address,))
-            ip_address = cursor.fetchone()
-            return ip_address
+            result = cursor.fetchone()
+            return result
         except Exception as e:
-            print("{}: {}".format(type(e).__name__, e))
+            print(f"{type(e).__name__}: {e}")
+            return None
         finally:
             if cursor is not None:
                 cursor.close()

@@ -9,28 +9,84 @@ By default PyFilter is configured to read from `/var/log/auth.log` for incoming 
 
 PyFilter uses a database to store all the banned ip addresses to ensure ips arent added more than once. PyFilter currently supports sqlite and redis, by default it is setup to use sqlite so no installation of a redis server is needed. However redis has support for cross server ban syncing (more info below).
 
+## Recent Updates (2025)
+
+**PyFilter has been modernized!** The codebase has been updated to follow current Python best practices:
+
+- ✨ **Python 3.8+** support with full type hints
+- 🔒 **Security improvements** - Fixed subprocess vulnerabilities
+- 📦 **Modern packaging** - Added `pyproject.toml` and proper dependency management
+- 🧰 **Code quality tools** - Black, Ruff, Mypy, and pre-commit hooks
+- 📝 **Standard logging** - Replaced custom logging with Python's logging module
+- 🚀 **Performance** - Improved subprocess calls and path handling
+- 🐛 **Bug fixes** - Fixed deprecated Redis methods (redis-py 5.x compatible)
+
+See [MODERNIZATION.md](MODERNIZATION.md) for complete details on changes and migration guide.
+
 ## PyFilter-Admin
 [PyFilter-Admin](https://github.com/Jason2605/PyFilter-Admin) is a web interface for viewing statistics about the IPs which have been banned via PyFilter. The system also allows manual IP ban entries via the interface. More info within the readme of the project.
 
 Installation:
 -------------
 
-Required:
-- [Python3](http://www.python.org)
+### Requirements
 
-Optional:
-- [py-redis](https://pypi.python.org/pypi/redis)
-- [redis](https://redis.io)
-- [geoip2](https://geoip2.readthedocs.io/en/latest/)
+**Required:**
+- [Python 3.8+](http://www.python.org) (Python 3.11+ recommended)
 
-To install PyFilter download the files from this repo via your preferred method, for example `git clone https://github.com/Jason2605/PyFilter.git`.
+**Optional:**
+- [redis-py 5.x](https://pypi.python.org/pypi/redis) - For Redis database support
+- [Redis server](https://redis.io) - For cross-server ban syncing
+- [geoip2](https://geoip2.readthedocs.io/en/latest/) - For IP geolocation
 
-**Optional:** `install.sh` will setup a service for PyFilter, and you can start/stop it by using `sudo systemctl start/stop PyFilter` and get the status of the PyFilter service using `sudo systemctl status PyFilter`. To run this make sure you give permission to the `install.sh` file `sudo chmod +x install.sh`.
+### Quick Start
 
-**Note: The default configuration file runs on sqlite, so installing py-redis and redis are optional.**
+1. **Clone the repository:**
+   ```bash
+   git clone https://github.com/Jason2605/PyFilter.git
+   cd PyFilter
+   ```
 
-To install py-redis
-  `pip install redis`
+2. **Install dependencies:**
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+3. **Configure PyFilter:**
+   ```bash
+   cp Config/config.default.json Config/config.json
+   # Edit Config/config.json as needed
+   ```
+
+4. **Run PyFilter:**
+   ```bash
+   sudo python3 run.py
+   ```
+
+### Optional: System Service
+
+The `install.sh` script sets up a systemd service for PyFilter:
+
+```bash
+sudo chmod +x install.sh
+sudo ./install.sh
+```
+
+Then manage it with:
+```bash
+sudo systemctl start PyFilter
+sudo systemctl stop PyFilter
+sudo systemctl status PyFilter
+```
+
+### Optional: Redis Support
+
+**Note: The default configuration uses sqlite, so Redis is optional.**
+
+Install redis-py:
+```bash
+pip install 'redis>=5.0.0,<6.0.0'
+```
   
 To install redis (debian)
 [Tutorial](https://www.digitalocean.com/community/tutorials/how-to-install-and-use-redis)
